@@ -1,0 +1,179 @@
+<!doctype html>
+<!-- the chat page's markup: style.css paints it, app.js fills it -->
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Unmodified Hugging Face LLMs, compiled by ACT-Trn2 for 64 Trainium2 cores.">
+<title>Trn2 Inference using ACT-Trn2 Compiler</title>
+<link rel="icon" href="data:,">
+<!-- the stored theme, else the system's, before first paint -->
+<script>
+const THEME_KEY = "act-trn2-demo-theme";
+const DARK = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) || DARK;
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-state="connecting">
+
+<!-- icon sprite -->
+<svg aria-hidden="true" hidden>
+  <symbol id="icon-chevron" viewBox="0 0 24 24">
+    <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-sun" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <circle cx="12" cy="12" r="4"/>
+      <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>
+    </g>
+  </symbol>
+  <symbol id="icon-moon" viewBox="0 0 24 24">
+    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+  </symbol>
+</svg>
+
+<!-- top bar -->
+<header class="topbar">
+  <div class="brand">
+    <span class="wordmark">ACT</span>
+    <div class="names">
+      <h1 class="title">Trn2 Inference using <span class="nowrap">ACT-Trn2</span> Compiler</h1>
+      <p class="subtitle"><span id="model-on"><span id="model-name">Qwen3.5-397B-A17B</span> on </span>64 Trainium2 cores<span class="sep" aria-hidden="true"></span><a href="https://act-compiler.github.io/">ACT Ecosystem</a></p>
+    </div>
+  </div>
+  <div class="status" id="status">
+    <span class="status-dot"></span>
+    <span class="status-state" id="status-state">Connecting</span>
+    <span class="status-extra" id="status-rate" hidden></span>
+    <span class="status-extra" id="status-timer" hidden></span>
+  </div>
+  <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Dark theme" aria-pressed="false">
+    <svg class="icon theme-icon-moon" aria-hidden="true" focusable="false"><use href="#icon-moon"/></svg>
+    <svg class="icon theme-icon-sun" aria-hidden="true" focusable="false"><use href="#icon-sun"/></svg>
+  </button>
+</header>
+
+<!-- chat pane -->
+<div class="workspace">
+  <main class="chat" id="chat" aria-label="Chat">
+    <div class="transcript" id="transcript">
+      <div class="messages" id="messages" role="log" aria-label="Conversation"></div>
+      <!-- the empty chat: samples send at once -->
+      <div class="samples" id="samples" hidden>
+        <p class="samples-lead">Your turn. Ask anything.</p>
+        <p class="samples-note">Pick a question to send it now, or type your own below.</p>
+        <div class="sample-list" id="sample-list">
+          <button type="button" class="sample">Explain how a rainbow forms, in three sentences.</button>
+          <button type="button" class="sample">Write a short poem about the ocean at night.</button>
+          <button type="button" class="sample">What is 17 times 23? Show your steps.</button>
+        </div>
+      </div>
+      <!-- the starter card: before a chat and after one -->
+      <section class="starter" id="starter" tabindex="-1" aria-label="Start a chat">
+        <p class="starter-note" id="starter-note" hidden></p>
+        <p class="welcome-lead" id="welcome-lead">Unmodified Hugging Face LLMs, compiled by <span class="nowrap">ACT-Trn2</span> for 64 Trainium2 cores.</p>
+        <p class="welcome-note">One visitor chats at a time, for up to 10 minutes, with a 32K-token context.</p>
+        <p class="starter-line" id="starter-line">Connecting to the model...</p>
+        <!-- the model picker: one choice per chat -->
+        <fieldset class="picker" id="picker">
+          <legend class="sr-only">Model</legend>
+          <label class="pick">
+            <input type="radio" name="model" value="Qwen3.5-397B-A17B" checked>
+            <span class="pick-name">Qwen3.5-397B-A17B</span>
+            <span class="pick-speed">Replies at about 108 tokens a second</span>
+            <span class="pick-badge"></span>
+          </label>
+          <label class="pick">
+            <input type="radio" name="model" value="GLM-4.7">
+            <span class="pick-name">GLM-4.7</span>
+            <span class="pick-speed">Replies at about 70 tokens a second</span>
+            <span class="pick-badge"></span>
+          </label>
+          <label class="pick">
+            <input type="radio" name="model" value="MiniMax-M3">
+            <span class="pick-name">MiniMax-M3</span>
+            <span class="pick-speed">Replies at about 80 tokens a second</span>
+            <span class="pick-badge"></span>
+          </label>
+        </fieldset>
+        <div class="check" id="check" hidden><div id="human-check"></div></div>
+        <button type="button" class="start-button" id="start-button" aria-disabled="true">Start chat</button>
+        <button type="button" class="end-button" id="leave-button" hidden>Leave line</button>
+      </section>
+    </div>
+
+    <div class="banner" id="notice" role="status" hidden>
+      <p class="banner-text" id="notice-text"></p>
+    </div>
+
+    <!-- the context meter: the cache filling, by kind -->
+    <div class="meter" id="meter" hidden>
+      <div class="meter-head">
+        <span class="meter-label" id="meter-label"></span>
+        <span class="meter-legend" id="meter-legend">
+          <span class="meter-key" data-kind="template">Template <span class="meter-value"></span></span>
+          <span class="meter-key" data-kind="prompts">Prompts <span class="meter-value"></span></span>
+          <span class="meter-key" data-kind="thinking">Thinking <span class="meter-value"></span></span>
+          <span class="meter-key" data-kind="responses">Responses <span class="meter-value"></span></span>
+          <span class="meter-key" data-kind="reserve">Kept for the reply <span class="meter-value"></span></span>
+        </span>
+      </div>
+      <div class="meter-bar" id="meter-bar" aria-hidden="true">
+        <span class="meter-part" data-kind="template"></span>
+        <span class="meter-part" data-kind="prompts"></span>
+        <span class="meter-part" data-kind="thinking"></span>
+        <span class="meter-part" data-kind="responses"></span>
+        <span class="meter-part" data-kind="reserve"></span>
+      </div>
+    </div>
+
+    <form class="composer" id="composer" hidden>
+      <input class="composer-input" id="composer-input" type="text" maxlength="16384" placeholder="Type a message..." autocomplete="off" aria-label="Message">
+      <button type="submit" class="send-button" id="send-button">Send</button>
+      <button type="button" class="end-button" id="end-button">End chat</button>
+    </form>
+
+    <!-- state changes, read out by screen readers -->
+    <p class="sr-only" id="announce" role="status"></p>
+  </main>
+  <footer class="footer">
+    <p>Deployed on an AWS trn2.48xlarge instance <span class="nowrap">(64 NeuronCores).</span></p>
+    <p class="footer-contact">To request the compiled Neuron executables (NEFFs), please contact the Research Lead, <a href="https://devansh-dvj.github.io" target="_blank" rel="noopener">Devansh Jain</a>, or the PI, <a href="https://charithmendis.com/" target="_blank" rel="noopener">Prof. Charith Mendis</a>. See the <a href="https://act-compiler.github.io/team/" target="_blank" rel="noopener">ACT team</a>.</p>
+  </footer>
+</div>
+
+<!-- templates app.js clones -->
+<template id="tpl-message">
+  <div class="message" data-role="user" data-streaming="false">
+    <div class="bubble"></div>
+  </div>
+</template>
+
+<template id="tpl-reply">
+  <div class="message" data-role="assistant" data-streaming="true">
+    <div class="bubble">
+      <details class="think" open hidden>
+        <summary class="think-head">
+          <span class="think-label">Thinking</span>
+          <svg class="icon think-chevron" aria-hidden="true" focusable="false"><use href="#icon-chevron"/></svg>
+        </summary>
+        <div class="think-text"></div>
+      </details>
+      <div class="answer"></div>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-reply-footer">
+  <div class="reply-footer">
+    <span class="reply-item"><span class="reply-value"></span> tokens</span>
+    <span class="reply-item"><span class="reply-value"></span> tok/s</span>
+  </div>
+</template>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=turnstileReady" async defer onerror="turnstileFailed()"></script>
+</body>
+</html>
